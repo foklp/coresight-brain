@@ -1,0 +1,56 @@
+name: iOS Build
+
+on:
+  push:
+    paths:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Archive unsigned app
+        run: |
+          xcodebuild \
+            -project CoreSightBrain.xcodeproj \
+            -scheme CoreSightBrain \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/CoreSightBrain.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/CoreSightBrain.xcarchive/Products/Applications/CoreSightBrain.app Payload/
+          zip -qry CoreSightBrain-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CoreSightBrain-unsigned
+          path: CoreSightBrain-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Publish IPA to ipa-latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ipa-latest
+          name: ipa-latest
+          files: CoreSightBrain-unsigned.ipa
+          overwrite_files: true
