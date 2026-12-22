@@ -12,9 +12,9 @@ targets:
     info:
       path: Sources/Info.plist
       properties:
-        CFBundleDisplayName: "核视·脑端"
+        CFBundleDisplayName: "核视·脑端 全屏"
         CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "3"
+        CFBundleVersion: "4"
         LSRequiresIPhoneOS: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -28,7 +28,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: CoreSightBrain
-        PRODUCT_BUNDLE_IDENTIFIER: com.coresight.brain
+        PRODUCT_BUNDLE_IDENTIFIER: com.coresight.brain.fullscreen
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Manual
         CODE_SIGNING_ALLOWED: "NO"
