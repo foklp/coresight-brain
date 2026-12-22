@@ -5,30 +5,23 @@ struct RootView: View {
     @State private var tab = 0
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-
-            Group {
-                switch tab {
-                case 0: HomeView(viewModel: viewModel)
-                case 1: AimView()
-                default: SettingsView()
-                }
+        Group {
+            switch tab {
+            case 0: HomeView(viewModel: viewModel)
+            case 1: AimView()
+            default: SettingsView()
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack(spacing: 0) {
-                    tabItem(0, "主页", "house.fill")
-                    tabItem(1, "自瞄", "scope")
-                    tabItem(2, "设置", "gearshape.fill")
-                }
-                .padding(.top, 6)
-                .padding(.bottom, 4)
-                .background(.bar)
-                .overlay(alignment: .top) { Divider() }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 0) {
+                tabItem(0, "主页", "house.fill")
+                tabItem(1, "自瞄", "scope")
+                tabItem(2, "设置", "gearshape.fill")
             }
-            .aspectRatio(9.0 / 16.0, contentMode: .fit)
-            .background(Color(.systemBackground))
-            .clipped()
+            .padding(.top, 6)
+            .padding(.bottom, 4)
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
         }
     }
 
