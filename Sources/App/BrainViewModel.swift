@@ -453,8 +453,8 @@ final class BrainViewModel: ObservableObject {
         latestFrame = nil
         aimOverlay = AimOverlay()
         aimBridge?.reset()
-        hasClockOffset = false
         clockOffsetNs = 0
+        offsetSamples.removeAll()
         fpsWindowStartedAt = Date()
         framesInFPSWindow = 0
     }
