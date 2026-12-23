@@ -91,26 +91,31 @@ struct AimView: View {
             let side = CGFloat(max(overlay.side, 1))
             let scale = geo.size.width / side
 
-            // 屏幕像素 -> 回显坐标（回显画的是 ROI）
-            func point(_ x: Float, _ y: Float) -> CGPoint {
-                CGPoint(
-                    x: CGFloat(x - overlay.roiX) * scale,
-                    y: CGFloat(y - overlay.roiY) * scale
-                )
-            }
-
             ZStack(alignment: .topLeading) {
                 detectionBoxes(scale: scale)
 
                 if overlay.screenW > 0 {
-                    crosshair(at: point(overlay.crosshairX, overlay.crosshairY))
-                    aimPoint(at: point(overlay.aimX, overlay.aimY))
+                    crosshair(at: previewPoint(overlay.crosshairX, overlay.crosshairY, overlay, scale))
+                    aimPoint(at: previewPoint(overlay.aimX, overlay.aimY, overlay, scale))
                     if overlay.touching {
-                        finger(at: point(overlay.fingerX, overlay.fingerY))
+                        finger(at: previewPoint(overlay.fingerX, overlay.fingerY, overlay, scale))
                     }
                 }
             }
         }
+    }
+
+    /// 屏幕像素 -> 回显坐标（回显画的是 ROI）。
+    private func previewPoint(
+        _ x: Float,
+        _ y: Float,
+        _ overlay: AimOverlay,
+        _ scale: CGFloat
+    ) -> CGPoint {
+        CGPoint(
+            x: CGFloat(x - overlay.roiX) * scale,
+            y: CGFloat(y - overlay.roiY) * scale
+        )
     }
 
     private func detectionBoxes(scale: CGFloat) -> some View {

@@ -227,7 +227,7 @@ final class BrainViewModel: ObservableObject {
             item.width = detection.width
             item.height = detection.height
             item.score = detection.score
-            item.classId = detection.classId
+            item.classId = Int32(detection.classId)
             item.clipFlags = 0
             return item
         }
