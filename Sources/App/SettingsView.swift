@@ -14,9 +14,10 @@ struct SettingsView: View {
         return "\(version) (\(build))"
     }
 
+    /// .onnx 在系统里没有类型声明，按扩展名造出来的动态 UTType 会让选择器把文件灰掉，
+    /// 所以这里放开到「所有文件」，格式校验交给 ModelStore。
     private var modelTypes: [UTType] {
-        if let onnx = UTType(filenameExtension: "onnx") { return [onnx] }
-        return [.data]
+        [.data, .item]
     }
 
     var body: some View {
