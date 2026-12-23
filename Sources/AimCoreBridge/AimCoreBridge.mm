@@ -120,7 +120,7 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     }
     AimSettings next = _settings;
 
-    next.zone = static_cast<AimZone>(clampInt(settings.zone, 0, 2));
+    next.zone = static_cast<AimZone>(clampInt(settings.aimZone, 0, 2));
     next.strength = std::min(1.0f, std::max(0.0f, settings.strength));
     next.fovRadiusPx = std::max(20.0f, settings.fovRadiusPx);
     next.priority = clampInt(settings.priority, 0, 2);
@@ -146,7 +146,7 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
 
 - (ABSettings *)currentSettings {
     ABSettings *settings = [[ABSettings alloc] init];
-    settings.zone = static_cast<int32_t>(_settings.zone);
+    settings.aimZone = static_cast<int32_t>(_settings.zone);
     settings.strength = _settings.strength;
     settings.fovRadiusPx = _settings.fovRadiusPx;
     settings.priority = static_cast<int32_t>(_settings.priority);

@@ -75,7 +75,7 @@ final class AimSettingsStore: ObservableObject {
     /// 生成一份可交给 bridge 的参数（锚点已换算成屏幕像素）。
     func makeSettings(screenWidth: Float, screenHeight: Float) -> ABSettings {
         let settings = ABSettings()
-        settings.zone = Int32(zone)
+        settings.aimZone = Int32(zone)
         settings.strength = strength
         settings.fovRadiusPx = fovRadiusPx
         settings.priority = Int32(priority)

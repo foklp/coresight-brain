@@ -47,7 +47,7 @@ NS_ASSUME_NONNULL_BEGIN
 ///   afterLanding: 0 继续跟 / 1 松手
 ///   switching: 0 粘 / 1 平衡 / 2 快
 @interface ABSettings : NSObject
-@property (nonatomic) int32_t zone;
+@property (nonatomic) int32_t aimZone;
 @property (nonatomic) float strength;
 @property (nonatomic) float fovRadiusPx;
 @property (nonatomic) int32_t priority;
