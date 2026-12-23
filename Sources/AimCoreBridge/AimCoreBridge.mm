@@ -110,6 +110,8 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
 
     // 相机响应的先验：实测值，横纵 12.24，延迟 120ms。
     _cameraMotion.setPrior(CameraResponse{kPriorGainX, kPriorGainY, kPriorDelayS, _invertY}, true);
+    // 手指位移由平板回传的真实位移记录（命令值会被平板节流/裁剪），所以关掉核里的自动记录。
+    _cameraMotion.setRecordingFingers(false);
     [self seedCalibrationFromDefaults];
 
     _tracker.setConfig(TrackerConfig::forConfidence(0.75f));
@@ -285,7 +287,10 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
                        detections:(NSArray<ABDetection *> *)detections
                         captureNs:(int64_t)captureNs
                         arrivalNs:(int64_t)arrivalNs
-                         steering:(float)steering {
+                         steering:(float)steering
+                        appliedDX:(float)appliedDX
+                        appliedDY:(float)appliedDY
+                      appliedAtNs:(int64_t)appliedAtNs {
     const NSUInteger count = detections.count;
     std::vector<Detection> boxes;
     std::vector<MovingBox> movers;
@@ -311,6 +316,11 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
         mover.right = mover.left + item.width;
         mover.bottom = mover.top + item.height;
         movers.push_back(mover);
+    }
+
+    // a0. 平板实际施加的手指位移，先记进手指日志（估计器要用真实值）
+    if (std::fabs(appliedDX) + std::fabs(appliedDY) > 0.5f && appliedAtNs > 0) {
+        _cameraMotion.recordFinger(appliedAtNs, 2'000'000, appliedDX, appliedDY);
     }
 
     // a. 画面全局位移 -> 相机运动测量

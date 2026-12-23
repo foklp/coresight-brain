@@ -125,7 +125,15 @@ bool CameraMotion::hasLearned() const {
 
 void CameraMotion::recordFinger(int64_t sentNs, int64_t spreadNs, float dx, float dy) {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (!recordingFingers_) {
+        return;
+    }
     fingers_.record(sentNs, spreadNs, dx, dy);
+}
+
+void CameraMotion::setRecordingFingers(bool on) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    recordingFingers_ = on;
 }
 
 void CameraMotion::modelShift(int64_t fromNs, int64_t toNs, float* dx, float* dy) const {
@@ -166,7 +174,9 @@ void CameraMotion::adopt(const ResponseEstimator::Estimate& estimate) {
     if (!estimate.valid) {
         return;
     }
-    const bool jump = !hasLearned_ && estimate.confidence >= kJumpConfidence;
+    // 一步跳到估计值只在估计完整（两个轴 + 延迟都被测到）时才允许，半截估计走步进。
+    const bool jump = !hasLearned_ && estimate.confidence >= kJumpConfidence
+        && estimate.hasGainX && estimate.hasGainY && estimate.hasDelay;
     const float rate = std::clamp(estimate.confidence, 0.25f, 0.7f);
     const float maxFactor = jump ? kMaxGain : kMaxGainStep;
     const float stepRate = jump ? 1.0f : rate;

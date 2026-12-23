@@ -98,7 +98,10 @@ NS_ASSUME_NONNULL_BEGIN
                        detections:(NSArray<ABDetection *> *)detections
                         captureNs:(int64_t)captureNs
                         arrivalNs:(int64_t)arrivalNs
-                         steering:(float)steering;
+                         steering:(float)steering
+                        appliedDX:(float)appliedDX
+                        appliedDY:(float)appliedDY
+                      appliedAtNs:(int64_t)appliedAtNs;
 
 @end
 

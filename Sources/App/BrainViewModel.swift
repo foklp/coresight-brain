@@ -75,9 +75,12 @@ final class BrainViewModel: ObservableObject {
     private let settingsLock = NSLock()
     private var pendingAimSettings: ABSettings?
     private var pendingCalibrationReset = false
-    // 平板时钟与设备时钟的偏差（EMA）。
+    // 平板时钟与设备时钟的偏差：取滑动窗口里的最小值（最快到达的那一帧最接近纯时钟差）。
     private var clockOffsetNs = 0.0
-    private var hasClockOffset = false
+    private var offsetSamples: [Double] = []
+    private let offsetWindowSize = 240
+    /// 单程传输 + 端上处理延迟（均值减最小值），用来给平板实际施加的手指位移回填发送时刻。
+    private var oneWayNs = 0.0
 
     init() {
         // 旧版本 Core ML EP 会往 tmp 写编译产物，启动时清一遍。
@@ -230,15 +233,19 @@ final class BrainViewModel: ObservableObject {
         }
 
         // 时间对齐：captureTsMs 来自平板时钟，换算到设备单调时钟。
+        // 偏差用窗口最小值而不是 EMA：EMA 会把网络延迟算进时钟差里，等于宣称每一帧都是刚拍的，
+        // 那样 CameraMotion 就永远算不出“已下发但画面还没体现”的手指位移，修正会反复过冲。
         let nowNs = Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
         let sentNs = Double(frame.captureTsMs) * 1_000_000
         let offset = Double(nowNs) - sentNs
-        if hasClockOffset {
-            clockOffsetNs = clockOffsetNs * 0.8 + offset * 0.2
-        } else {
-            clockOffsetNs = offset
-            hasClockOffset = true
+        offsetSamples.append(offset)
+        if offsetSamples.count > offsetWindowSize {
+            offsetSamples.removeFirst(offsetSamples.count - offsetWindowSize)
         }
+        let minOffset = offsetSamples.min() ?? offset
+        let meanOffset = offsetSamples.reduce(0, +) / Double(offsetSamples.count)
+        clockOffsetNs = minOffset
+        oneWayNs = max(0, meanOffset - minOffset)
         let captureNs = Int64(sentNs + clockOffsetNs)
 
         let bridge = bridgeFor(screenWidth: Float(frame.screenW), screenHeight: Float(frame.screenH))
@@ -293,7 +300,10 @@ final class BrainViewModel: ObservableObject {
                 detections: screenDetections,
                 captureNs: captureNs,
                 arrivalNs: nowNs,
-                steering: 0
+                steering: frame.steering,
+                appliedDX: frame.appliedDX,
+                appliedDY: frame.appliedDY,
+                appliedAtNs: nowNs - Int64(oneWayNs)
             )
         }
         guard let control else { return response }

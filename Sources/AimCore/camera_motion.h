@@ -51,6 +51,12 @@ public:
     void recordFinger(int64_t sentNs, int64_t spreadNs, float dx, float dy);
 
     /**
+     * Whether finger moves are recorded here. Turned off when the caller records the moves the pad
+     * actually applied instead of the ones the controller asked for.
+     */
+    void setRecordingFingers(bool on);
+
+    /**
      * Adds the slide of the scene measured between two captured frames, in screen pixels.
      * `quality` (0 to 1) says how far to trust it; a measurement that is too poor is replaced by
      * what the response predicts, so the record never has gaps.
@@ -103,6 +109,7 @@ private:
     CameraResponse prior_;
     CameraResponse current_;
     bool learn_ = true;
+    bool recordingFingers_ = true;
     bool hasLearned_ = false;
     float confidence_ = 0.0f;
     int64_t lastEstimateNs_ = 0;
