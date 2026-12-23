@@ -69,6 +69,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)initWithScreenWidth:(float)screenWidth screenHeight:(float)screenHeight;
 
+/// 清掉学到的相机响应与本地存档，回到出厂先验。
+- (void)resetCalibration;
+
 /// 反转上下：改的是相机响应先验里的 Y 符号（会清掉之前学到的 Y）。
 @property (nonatomic) BOOL invertY;
 

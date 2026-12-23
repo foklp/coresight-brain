@@ -6,6 +6,7 @@
 #import "AimCoreBridge.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,17 @@
 using namespace aimbuddy;
 
 namespace {
+
+/// 实测出来的相机响应先验：横纵一致，12.24 像素场景位移 / 像素手指位移。
+constexpr float kPriorGainX = 12.24f;
+constexpr float kPriorGainY = 12.24f;
+constexpr float kPriorDelayS = 0.12f;
+/// 上次启动学到的响应，用于跨启动热身。
+constexpr float kSeedConfidence = 0.35f;
+
+NSString *const kCalibGainXKey = @"aim.calib.gainX";
+NSString *const kCalibGainYKey = @"aim.calib.gainY";
+NSString *const kCalibDelayKey = @"aim.calib.delayS";
 
 int clampInt(int32_t value, int low, int high) {
     if (value < low) return low;
@@ -65,6 +77,11 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     AimController *_controller;
 
     int64_t _previousNs;
+    int64_t _lastCalibrationSaveNs;
+    BOOL _hasSavedCalibration;
+    float _savedGainX;
+    float _savedGainY;
+    float _savedDelayS;
     BOOL _invertY;
     BOOL _invertX;
     float _screenWidth;
@@ -78,6 +95,11 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     }
 
     _previousNs = 0;
+    _lastCalibrationSaveNs = 0;
+    _hasSavedCalibration = NO;
+    _savedGainX = 0.0f;
+    _savedGainY = 0.0f;
+    _savedDelayS = 0.0f;
     _invertY = NO;
     _invertX = NO;
     _screenWidth = screenWidth;
@@ -86,8 +108,9 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     _settings = makeSettings(screenWidth, screenHeight);
     _controller = new AimController(_settings, &_cameraMotion);
 
-    // 相机响应的先验：横纵各 0.55 像素场景位移 / 像素手指位移，延迟 120ms。
-    _cameraMotion.setPrior(CameraResponse{0.55f, 0.55f, 0.12f, _invertY}, true);
+    // 相机响应的先验：实测值，横纵 12.24，延迟 120ms。
+    _cameraMotion.setPrior(CameraResponse{kPriorGainX, kPriorGainY, kPriorDelayS, _invertY}, true);
+    [self seedCalibrationFromDefaults];
 
     _tracker.setConfig(TrackerConfig::forConfidence(0.75f));
     _tracker.setEgoMotion(&_cameraMotion);
@@ -116,6 +139,73 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     _previousNs = 0;
 }
 
+/// 上次运行学到的响应：按 0.35 的置信度起手，省掉重新收敛的时间。
+- (void)seedCalibrationFromDefaults {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if ([defaults objectForKey:kCalibGainXKey] == nil) {
+        return;
+    }
+    CameraResponse earlier;
+    earlier.gainX = [defaults floatForKey:kCalibGainXKey];
+    earlier.gainY = [defaults floatForKey:kCalibGainYKey];
+    earlier.delayS = [defaults objectForKey:kCalibDelayKey] == nil
+        ? kPriorDelayS
+        : [defaults floatForKey:kCalibDelayKey];
+    earlier.invertY = _invertY;
+    if (earlier.gainX > 0.1f && earlier.gainY > 0.1f) {
+        _cameraMotion.seed(earlier, kSeedConfidence);
+        _savedGainX = earlier.gainX;
+        _savedGainY = earlier.gainY;
+        _savedDelayS = earlier.delayS;
+        _hasSavedCalibration = YES;
+    }
+}
+
+/// 节流存盘：每 2 秒，或变化超过 5% 时写一次（后者最少间隔 0.5 秒）。
+- (void)saveCalibrationIfNeeded:(const CameraResponse &)response at:(int64_t)nowNs {
+    const int64_t elapsed = nowNs - _lastCalibrationSaveNs;
+    if (_hasSavedCalibration && elapsed < 2'000'000'000LL) {
+        const float gainDelta = std::max(
+            std::fabs(response.gainX - _savedGainX) / std::max(std::fabs(_savedGainX), 1e-3f),
+            std::fabs(response.gainY - _savedGainY) / std::max(std::fabs(_savedGainY), 1e-3f)
+        );
+        const bool delayMoved = std::fabs(response.delayS - _savedDelayS) > 0.01f;
+        if (gainDelta <= 0.05f && !delayMoved) {
+            return;
+        }
+        if (elapsed < 500'000'000LL) {
+            return;
+        }
+    }
+
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setFloat:response.gainX forKey:kCalibGainXKey];
+    [defaults setFloat:response.gainY forKey:kCalibGainYKey];
+    [defaults setFloat:response.delayS forKey:kCalibDelayKey];
+
+    _lastCalibrationSaveNs = nowNs;
+    _hasSavedCalibration = YES;
+    _savedGainX = response.gainX;
+    _savedGainY = response.gainY;
+    _savedDelayS = response.delayS;
+}
+
+- (void)resetCalibration {
+    _cameraMotion.clear();
+    _cameraMotion.setPrior(CameraResponse{kPriorGainX, kPriorGainY, kPriorDelayS, _invertY}, true);
+
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults removeObjectForKey:kCalibGainXKey];
+    [defaults removeObjectForKey:kCalibGainYKey];
+    [defaults removeObjectForKey:kCalibDelayKey];
+
+    _hasSavedCalibration = NO;
+    _lastCalibrationSaveNs = 0;
+    _savedGainX = 0.0f;
+    _savedGainY = 0.0f;
+    _savedDelayS = 0.0f;
+}
+
 - (BOOL)invertY {
     return _invertY;
 }
@@ -123,7 +213,7 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
 - (void)setInvertY:(BOOL)invertY {
     _invertY = invertY;
     // 重设先验会把之前学到的 Y 比例清掉，这是反转上下后的预期行为。
-    _cameraMotion.setPrior(CameraResponse{0.55f, 0.55f, 0.12f, _invertY}, true);
+    _cameraMotion.setPrior(CameraResponse{kPriorGainX, kPriorGainY, kPriorDelayS, _invertY}, true);
 }
 
 - (BOOL)invertX {
@@ -267,6 +357,9 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
 
     const AimTelemetry &telemetry = _controller->telemetry();
     const CameraResponse response = _cameraMotion.response();
+
+    // 学到的响应跨启动保存（节流）。
+    [self saveCalibrationIfNeeded:response at:arrivalNs];
 
     // 手指位移已经由 AimController::moveFinger 喂给 CameraMotion，这里不再重复上报。
 

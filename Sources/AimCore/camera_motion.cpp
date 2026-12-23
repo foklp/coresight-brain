@@ -187,7 +187,7 @@ void CameraMotion::adopt(const ResponseEstimator::Estimate& estimate) {
         current_.gainY = stepGain(current_.gainY, targetY, stepRate, maxFactor);
     }
     if (estimate.hasDelay) {
-        const float wanted = std::clamp(estimate.delayS, 0.0f, kMaxDelayS);
+        const float wanted = std::clamp(estimate.delayS, 0.05f, kMaxDelayS);
         const float step = std::clamp(stepRate * (wanted - current_.delayS), -kMaxDelayStepS, kMaxDelayStepS);
         current_.delayS = jump ? wanted : current_.delayS + step;
     }

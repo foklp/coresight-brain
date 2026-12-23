@@ -74,6 +74,7 @@ final class BrainViewModel: ObservableObject {
     /// 待应用的参数。step 只在 TCP 接收线程调用，所以参数也统一在那一步落地，避免跨线程改 C++ 状态。
     private let settingsLock = NSLock()
     private var pendingAimSettings: ABSettings?
+    private var pendingCalibrationReset = false
     // 平板时钟与设备时钟的偏差（EMA）。
     private var clockOffsetNs = 0.0
     private var hasClockOffset = false
@@ -113,6 +114,18 @@ final class BrainViewModel: ObservableObject {
 
     deinit {
         server.stop()
+    }
+
+    /// 清掉学到的相机响应：删存档，并在下一次喂帧时把 bridge 的先验重置。
+    func resetCalibration() {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: "aim.calib.gainX")
+        defaults.removeObject(forKey: "aim.calib.gainY")
+        defaults.removeObject(forKey: "aim.calib.delayS")
+
+        settingsLock.lock()
+        pendingCalibrationReset = true
+        settingsLock.unlock()
     }
 
     func toggleListening() {
@@ -247,6 +260,14 @@ final class BrainViewModel: ObservableObject {
         }
         if bridge.invertX != aimSettings.invertX {
             bridge.invertX = aimSettings.invertX
+        }
+
+        settingsLock.lock()
+        let resetCalibration = pendingCalibrationReset
+        pendingCalibrationReset = false
+        settingsLock.unlock()
+        if resetCalibration {
+            bridge.resetCalibration()
         }
 
         // 检测框从 320/416 空间搬到屏幕像素：只加 ROI 偏移，宽高不变。

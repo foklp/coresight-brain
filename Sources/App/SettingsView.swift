@@ -42,6 +42,13 @@ struct SettingsView: View {
                     }
                 }
 
+                Section("标定") {
+                    Button("重置标定", action: resetCalibration)
+                    Text("学到的 gain / delay 会自动保存，供下次启动热身；重置后回到出厂先验。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("存储") {
                     Button("清理缓存", role: .destructive, action: clearCaches)
                 }
@@ -85,6 +92,12 @@ struct SettingsView: View {
         } catch {
             resultMessage = "删除失败：\(error.localizedDescription)"
         }
+        showingResult = true
+    }
+
+    private func resetCalibration() {
+        viewModel.resetCalibration()
+        resultMessage = "已重置标定，下次瞄准会重新学习相机响应。"
         showingResult = true
     }
 
