@@ -33,7 +33,8 @@ struct AimOverlay: Equatable {
 final class BrainViewModel: ObservableObject {
     @Published private(set) var isListening = false
     @Published private(set) var listenerStatus = "未监听"
-    @Published private(set) var localIP = BrainViewModel.localIPv4Address() ?? "未知"
+    // 固定显示 iPhone 热点网关地址（平板连热点后把帧发到这里）。
+    @Published private(set) var localIP = BrainViewModel.fixedLocalIP
     @Published private(set) var clientDescription = "未连接"
     @Published private(set) var receivedFrameCount = 0
     @Published private(set) var framesPerSecond = 0.0
@@ -240,6 +241,14 @@ final class BrainViewModel: ObservableObject {
             bridge.applyAimSettings(pendingSettings)
         }
 
+        // 反转开关同样只在喂帧这条线程上改；值没变就不碰，避免反复重置 Y 的学习。
+        if bridge.invertY != aimSettings.invertY {
+            bridge.invertY = aimSettings.invertY
+        }
+        if bridge.invertX != aimSettings.invertX {
+            bridge.invertX = aimSettings.invertX
+        }
+
         // 检测框从 320/416 空间搬到屏幕像素：只加 ROI 偏移，宽高不变。
         let screenDetections = output.detections.map { detection -> ABDetection in
             let item = ABDetection()
@@ -319,6 +328,8 @@ final class BrainViewModel: ObservableObject {
         }
         let bridge = AimCoreBridge(screenWidth: screenWidth, screenHeight: screenHeight)
         // 新 bridge 用当前参数初始化（之后的改动按 pending 方式落地）。
+        bridge.invertY = aimSettings.invertY
+        bridge.invertX = aimSettings.invertX
         bridge.applyAimSettings(aimSettings.makeSettings(screenWidth: screenWidth, screenHeight: screenHeight))
         aimBridge = bridge
         aimBridgeScreen = size
@@ -417,45 +428,5 @@ final class BrainViewModel: ObservableObject {
         framesInFPSWindow = 0
     }
 
-    private static func localIPv4Address() -> String? {
-        var addressList: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&addressList) == 0 else { return nil }
-        defer { freeifaddrs(addressList) }
-
-        var fallback: String?
-        var current = addressList
-
-        while let interface = current {
-            defer { current = interface.pointee.ifa_next }
-
-            guard let address = interface.pointee.ifa_addr,
-                  address.pointee.sa_family == UInt8(AF_INET) else {
-                continue
-            }
-
-            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            guard getnameinfo(
-                address,
-                socklen_t(MemoryLayout<sockaddr_in>.size),
-                &host,
-                socklen_t(host.count),
-                nil,
-                0,
-                NI_NUMERICHOST
-            ) == 0 else {
-                continue
-            }
-
-            let interfaceName = String(cString: interface.pointee.ifa_name)
-            let ipAddress = String(cString: host)
-            if interfaceName == "en0" {
-                return ipAddress
-            }
-            if fallback == nil, interfaceName != "lo0" {
-                fallback = ipAddress
-            }
-        }
-
-        return fallback
-    }
+    private static let fixedLocalIP = "172.20.10.1"
 }

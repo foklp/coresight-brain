@@ -65,8 +65,10 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     AimController *_controller;
 
     int64_t _previousNs;
-    float _lastFingerX;
-    float _lastFingerY;
+    BOOL _invertY;
+    BOOL _invertX;
+    float _screenWidth;
+    float _screenHeight;
 }
 
 - (instancetype)initWithScreenWidth:(float)screenWidth screenHeight:(float)screenHeight {
@@ -76,14 +78,16 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     }
 
     _previousNs = 0;
-    _lastFingerX = 0.0f;
-    _lastFingerY = 0.0f;
+    _invertY = NO;
+    _invertX = NO;
+    _screenWidth = screenWidth;
+    _screenHeight = screenHeight;
 
     _settings = makeSettings(screenWidth, screenHeight);
     _controller = new AimController(_settings, &_cameraMotion);
 
-    // 相机响应的先验：横纵各 0.55 像素场景位移 / 像素手指位移，延迟 120ms，不反转 Y。
-    _cameraMotion.setPrior(CameraResponse{0.55f, 0.55f, 0.12f, false}, true);
+    // 相机响应的先验：横纵各 0.55 像素场景位移 / 像素手指位移，延迟 120ms。
+    _cameraMotion.setPrior(CameraResponse{0.55f, 0.55f, 0.12f, _invertY}, true);
 
     _tracker.setConfig(TrackerConfig::forConfidence(0.75f));
     _tracker.setEgoMotion(&_cameraMotion);
@@ -110,8 +114,28 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     _controller->release();
     _controller->forgetScene();
     _previousNs = 0;
-    _lastFingerX = 0.0f;
-    _lastFingerY = 0.0f;
+}
+
+- (BOOL)invertY {
+    return _invertY;
+}
+
+- (void)setInvertY:(BOOL)invertY {
+    _invertY = invertY;
+    // 重设先验会把之前学到的 Y 比例清掉，这是反转上下后的预期行为。
+    _cameraMotion.setPrior(CameraResponse{0.55f, 0.55f, 0.12f, _invertY}, true);
+}
+
+- (BOOL)invertX {
+    return _invertX;
+}
+
+- (void)setInvertX:(BOOL)invertX {
+    if (_invertX == invertX) {
+        return;
+    }
+    _invertX = invertX;
+    [self reset];
 }
 
 - (void)applyAimSettings:(ABSettings *)settings {
@@ -130,7 +154,7 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     // setSwitching 会同时改写 switchRatio / switchHoldSeconds，之后再覆盖成滑杆的值。
     next.setSwitching(static_cast<Switching>(clampInt(settings.switching, 0, 2)));
 
-    next.anchorX = settings.anchorX;
+    next.anchorX = _invertX ? _screenWidth - settings.anchorX : settings.anchorX;
     next.anchorY = settings.anchorY;
     next.anchorRadiusPx = std::max(20.0f, settings.anchorRadiusPx);
     next.maxFingerSpeedPxS = std::max(100.0f, settings.maxFingerSpeedPxS);
@@ -180,7 +204,8 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
 
     for (ABDetection *item in detections) {
         Detection box;
-        box.x = item.x;
+        // 反转左右时给控制核心喂镜像后的框；movers 仍用原框（要跟画面像素对齐）。
+        box.x = _invertX ? _screenWidth - (item.x + item.width) : item.x;
         box.y = item.y;
         box.width = item.width;
         box.height = item.height;
@@ -209,17 +234,23 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     if (shift.quality > 0.0f) {
         const int64_t fromNs = _previousNs > 0 ? _previousNs : captureNs;
         if (captureNs > fromNs) {
-            _cameraMotion.addMeasurement(fromNs, captureNs, shift.dx, shift.dy, shift.quality);
+            const float shiftDx = _invertX ? -shift.dx : shift.dx;
+            _cameraMotion.addMeasurement(fromNs, captureNs, shiftDx, shift.dy, shift.quality);
         }
     }
     _previousNs = captureNs;
 
     // b. 跟踪：告诉它这一帧扫过的是 ROI 在屏幕上的矩形
     ScanRegion region;
-    region.left = _roiX;
     region.top = _roiY;
-    region.right = _roiX + static_cast<float>(side);
     region.bottom = _roiY + static_cast<float>(side);
+    if (_invertX) {
+        region.left = _screenWidth - (_roiX + static_cast<float>(side));
+        region.right = _screenWidth - _roiX;
+    } else {
+        region.left = _roiX;
+        region.right = _roiX + static_cast<float>(side);
+    }
 
     _tracker.update(
         boxes.empty() ? nullptr : boxes.data(),
@@ -237,25 +268,22 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     const AimTelemetry &telemetry = _controller->telemetry();
     const CameraResponse response = _cameraMotion.response();
 
-    // d. 手指位移回灌给相机，让响应估计能学到实际灵敏度
-    if (output.action == AimAction::kTouchMove) {
-        const float dx = output.x - _lastFingerX;
-        const float dy = output.y - _lastFingerY;
-        _cameraMotion.recordFinger(arrivalNs, 2'000'000, dx, dy);
-        _lastFingerX = output.x;
-        _lastFingerY = output.y;
-    } else if (output.action == AimAction::kTouchDown) {
-        _lastFingerX = output.x;
-        _lastFingerY = output.y;
+    // 手指位移已经由 AimController::moveFinger 喂给 CameraMotion，这里不再重复上报。
+
+    // e. 结果（反转左右时把输出镜像回屏幕坐标）
+    float fingerX = telemetry.fingerX;
+    float errorX = telemetry.errorX;
+    if (_invertX) {
+        fingerX = _screenWidth - fingerX;
+        errorX = -errorX;
     }
 
-    // e. 结果
     ABControlResult *result = [[ABControlResult alloc] init];
     result.action = static_cast<uint8_t>(output.action);
-    result.fingerX = telemetry.fingerX;
+    result.fingerX = fingerX;
     result.fingerY = telemetry.fingerY;
     result.targetId = telemetry.targetId;
-    result.errorX = telemetry.errorX;
+    result.errorX = errorX;
     result.errorY = telemetry.errorY;
     result.deadzone = telemetry.deadzone;
     result.stability = telemetry.stability;

@@ -69,6 +69,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)initWithScreenWidth:(float)screenWidth screenHeight:(float)screenHeight;
 
+/// 反转上下：改的是相机响应先验里的 Y 符号（会清掉之前学到的 Y）。
+@property (nonatomic) BOOL invertY;
+
+/// 反转左右：不改进 C++ 核，只在桥里做镜像（检测框 X、扫描区、锚点、shift.dx、输出 fingerX/errorX）。
+/// 切换时会 reset 一次。
+@property (nonatomic) BOOL invertX;
+
 /// ROI 在屏幕上的左上角，用于告诉 Tracker 这一帧扫过的是哪块区域。
 @property (nonatomic) float roiX;
 @property (nonatomic) float roiY;

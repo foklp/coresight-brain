@@ -24,6 +24,9 @@ final class AimSettingsStore: ObservableObject {
     @Published var lockLossSeconds: Float { didSet { schedule() } }
     @Published var switchRatio: Float { didSet { schedule() } }
     @Published var switchHoldSeconds: Float { didSet { schedule() } }
+    /// 反转上下 / 左右，默认关。
+    @Published var invertY: Bool { didSet { schedule() } }
+    @Published var invertX: Bool { didSet { schedule() } }
 
     private enum Key {
         static let zone = "aim.zone"
@@ -42,6 +45,8 @@ final class AimSettingsStore: ObservableObject {
         static let lockLoss = "aim.lockLossSeconds"
         static let switchRatio = "aim.switchRatio"
         static let switchHold = "aim.switchHoldSeconds"
+        static let invertY = "aim.invertY"
+        static let invertX = "aim.invertX"
     }
 
     private let defaults: UserDefaults
@@ -68,6 +73,12 @@ final class AimSettingsStore: ObservableObject {
         lockLossSeconds = Self.floatValue(defaults, Key.lockLoss, 0.15)
         switchRatio = Self.floatValue(defaults, Key.switchRatio, 0.7)
         switchHoldSeconds = Self.floatValue(defaults, Key.switchHold, 0.15)
+        invertY = defaults.object(forKey: Key.invertY) == nil
+            ? false
+            : defaults.bool(forKey: Key.invertY)
+        invertX = defaults.object(forKey: Key.invertX) == nil
+            ? false
+            : defaults.bool(forKey: Key.invertX)
     }
 
     // MARK: - 应用
@@ -111,6 +122,8 @@ final class AimSettingsStore: ObservableObject {
         lockLossSeconds = 0.15
         switchRatio = 0.7
         switchHoldSeconds = 0.15
+        invertY = false
+        invertX = false
     }
 
     // MARK: - 内部
@@ -142,6 +155,8 @@ final class AimSettingsStore: ObservableObject {
         defaults.set(Double(lockLossSeconds), forKey: Key.lockLoss)
         defaults.set(Double(switchRatio), forKey: Key.switchRatio)
         defaults.set(Double(switchHoldSeconds), forKey: Key.switchHold)
+        defaults.set(invertY, forKey: Key.invertY)
+        defaults.set(invertX, forKey: Key.invertX)
     }
 
     private static func intValue(_ defaults: UserDefaults, _ key: String, _ fallback: Int) -> Int {
