@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (nullable instancetype)initWithModelPath:(NSString *)modelPath
                                   useCoreML:(BOOL)useCoreML
+                                 inputSize:(int)inputSize
                                      error:(NSError **)error;
 
 - (nullable ORTEngineResult *)runWithInput:(NSData *)input

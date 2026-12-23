@@ -2,6 +2,12 @@ import SwiftUI
 
 struct AimView: View {
     @ObservedObject var viewModel: BrainViewModel
+    @ObservedObject var settings: AimSettingsStore
+
+    init(viewModel: BrainViewModel) {
+        _viewModel = ObservedObject(wrappedValue: viewModel)
+        _settings = ObservedObject(wrappedValue: viewModel.aimSettings)
+    }
 
     var body: some View {
         NavigationStack {
@@ -51,10 +57,91 @@ struct AimView: View {
                         LabeledContent("delay ms", value: String(format: "%.0f", viewModel.aimOverlay.delayMs))
                         LabeledContent("shiftQ", value: String(format: "%.2f", viewModel.aimOverlay.shiftQ))
                     }
+
+                    settingsSection
                 }
                 .padding()
             }
             .navigationTitle("自瞄")
+        }
+    }
+
+    // MARK: - 自瞄参数
+
+    private var settingsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("自瞄参数")
+                    .font(.headline)
+                Spacer()
+                Button("恢复默认") {
+                    settings.resetToDefaults()
+                }
+                .font(.footnote)
+            }
+
+            Picker("区域", selection: $settings.zone) {
+                Text("头").tag(0)
+                Text("胸").tag(1)
+                Text("中心").tag(2)
+            }
+            .pickerStyle(.segmented)
+
+            sliderRow("强度", value: $settings.strength, range: 0...1)
+            sliderRow("FOV", value: $settings.fovRadiusPx, range: 50...600, digits: 0, suffix: "px")
+
+            Picker("优先级", selection: $settings.priority) {
+                Text("最近").tag(0)
+                Text("最大").tag(1)
+                Text("最确定").tag(2)
+            }
+            .pickerStyle(.segmented)
+
+            Toggle("看人让路", isOn: $settings.yieldWhileLooking)
+
+            Picker("落点后", selection: $settings.afterLanding) {
+                Text("继续跟").tag(0)
+                Text("松手").tag(1)
+            }
+            .pickerStyle(.segmented)
+
+            Picker("换锁", selection: $settings.switching) {
+                Text("粘").tag(0)
+                Text("平衡").tag(1)
+                Text("快").tag(2)
+            }
+            .pickerStyle(.segmented)
+
+            sliderRow("锚点 X", value: $settings.anchorXFraction, range: 0.5...0.9)
+            sliderRow("锚点 Y", value: $settings.anchorYFraction, range: 0.5...0.9)
+            sliderRow("锚点半径", value: $settings.anchorRadiusPx, range: 100...600, digits: 0, suffix: "px")
+            sliderRow("最大手指速度", value: $settings.maxFingerSpeedPxS, range: 1000...6000, digits: 0, suffix: "px/s")
+            sliderRow("deadzone 下限", value: $settings.deadzoneMinPx, range: 0...10, suffix: "px")
+            sliderRow("deadzone 框比例", value: $settings.deadzoneBoxFraction, range: 0...0.2, digits: 3)
+            sliderRow("丢锁等待", value: $settings.lockLossSeconds, range: 0.05...0.5, digits: 2, suffix: "s")
+            sliderRow("换锁比例", value: $settings.switchRatio, range: 0.3...1, digits: 2)
+            sliderRow("换锁保持", value: $settings.switchHoldSeconds, range: 0...0.5, digits: 2, suffix: "s")
+        }
+    }
+
+    private func sliderRow(
+        _ title: String,
+        value: Binding<Float>,
+        range: ClosedRange<Float>,
+        digits: Int = 2,
+        suffix: String = ""
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title)
+                    .font(.subheadline)
+                Spacer()
+                Text(String(format: "%.\(digits)f\(suffix)", value.wrappedValue))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: value, in: range)
         }
     }
 

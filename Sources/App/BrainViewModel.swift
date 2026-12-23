@@ -57,6 +57,9 @@ final class BrainViewModel: ObservableObject {
 
     let port: UInt16 = 9000
 
+    /// 自瞄参数（界面可调，改动防抖后交给 bridge）。
+    let aimSettings = AimSettingsStore()
+
     private let server = TCPServer()
     private var fpsWindowStartedAt = Date()
     private var framesInFPSWindow = 0
@@ -67,12 +70,21 @@ final class BrainViewModel: ObservableObject {
     // 控制核心：屏幕尺寸确定后创建，尺寸变化时重建。
     private var aimBridge: AimCoreBridge?
     private var aimBridgeScreen = CGSize.zero
+    /// 待应用的参数。step 只在 TCP 接收线程调用，所以参数也统一在那一步落地，避免跨线程改 C++ 状态。
+    private let settingsLock = NSLock()
+    private var pendingAimSettings: ABSettings?
     // 平板时钟与设备时钟的偏差（EMA）。
     private var clockOffsetNs = 0.0
     private var hasClockOffset = false
 
     init() {
+        // 旧版本 Core ML EP 会往 tmp 写编译产物，启动时清一遍。
+        Self.clearTemporaryDirectory()
         ModelStore.shared.ensureDirectory()
+
+        aimSettings.onChange = { [weak self] in
+            self?.queueAimSettingsApply()
+        }
 
         server.onStateChange = { [weak self] state in
             if Thread.isMainThread {
@@ -219,6 +231,15 @@ final class BrainViewModel: ObservableObject {
         bridge.roiX = Float(frame.roiX)
         bridge.roiY = Float(frame.roiY)
 
+        // 参数改动只在这里落地（与本帧 step 同线程）。
+        settingsLock.lock()
+        let pendingSettings = pendingAimSettings
+        pendingAimSettings = nil
+        settingsLock.unlock()
+        if let pendingSettings {
+            bridge.applyAimSettings(pendingSettings)
+        }
+
         // 检测框从 320/416 空间搬到屏幕像素：只加 ROI 偏移，宽高不变。
         let screenDetections = output.detections.map { detection -> ABDetection in
             let item = ABDetection()
@@ -297,9 +318,41 @@ final class BrainViewModel: ObservableObject {
             return aimBridge
         }
         let bridge = AimCoreBridge(screenWidth: screenWidth, screenHeight: screenHeight)
+        // 新 bridge 用当前参数初始化（之后的改动按 pending 方式落地）。
+        bridge.applyAimSettings(aimSettings.makeSettings(screenWidth: screenWidth, screenHeight: screenHeight))
         aimBridge = bridge
         aimBridgeScreen = size
+        settingsLock.lock()
+        pendingAimSettings = nil
+        settingsLock.unlock()
         return bridge
+    }
+
+    /// 参数变了：算出这一份，等下一次 step 落地。
+    private func queueAimSettingsApply() {
+        settingsLock.lock()
+        let screen = aimBridgeScreen
+        settingsLock.unlock()
+        guard screen.width > 0, screen.height > 0 else { return }
+        let settings = aimSettings.makeSettings(
+            screenWidth: Float(screen.width),
+            screenHeight: Float(screen.height)
+        )
+        settingsLock.lock()
+        pendingAimSettings = settings
+        settingsLock.unlock()
+    }
+
+    /// 清空 tmp（旧 Core ML 编译缓存、临时导出文件）。
+    private static func clearTemporaryDirectory() {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory
+        guard let items = try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for item in items {
+            try? fm.removeItem(at: item)
+        }
     }
 
     private static func isJPEG(_ data: Data) -> Bool {

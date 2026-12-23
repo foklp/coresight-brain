@@ -42,6 +42,31 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface AimCoreBridge : NSObject
 
+/// 可调的 AimSettings，字段与 C++ AimSettings 一一对应。
+/// 枚举（整数）取值：
+///   zone: 0 头 / 1 胸 / 2 中心
+///   priority: 0 最近 / 1 最大 / 2 最确定
+///   afterLanding: 0 继续跟 / 1 松手
+///   switching: 0 粘 / 1 平衡 / 2 快
+@interface ABSettings : NSObject
+@property (nonatomic) int32_t zone;
+@property (nonatomic) float strength;
+@property (nonatomic) float fovRadiusPx;
+@property (nonatomic) int32_t priority;
+@property (nonatomic) BOOL yieldWhileLooking;
+@property (nonatomic) int32_t afterLanding;
+@property (nonatomic) int32_t switching;
+@property (nonatomic) float anchorX;
+@property (nonatomic) float anchorY;
+@property (nonatomic) float anchorRadiusPx;
+@property (nonatomic) float maxFingerSpeedPxS;
+@property (nonatomic) float deadzoneMinPx;
+@property (nonatomic) float deadzoneBoxFraction;
+@property (nonatomic) float lockLossSeconds;
+@property (nonatomic) float switchRatio;
+@property (nonatomic) float switchHoldSeconds;
+@end
+
 - (instancetype)initWithScreenWidth:(float)screenWidth screenHeight:(float)screenHeight;
 
 /// ROI 在屏幕上的左上角，用于告诉 Tracker 这一帧扫过的是哪块区域。
@@ -49,6 +74,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) float roiY;
 
 - (void)reset;
+
+/// 应用一组参数（拷进 C++ AimSettings 后 setSettings）。须与 step 同线程调用。
+- (void)applyAimSettings:(ABSettings *)settings;
+
+/// 当前生效的参数，供界面回填。
+- (ABSettings *)currentSettings;
 
 /// 跑一步控制：`rgba` 必须是真正的 RGBA（不是 BGRA）。
 - (ABControlResult *)stepWithRGBA:(const uint8_t *)rgba

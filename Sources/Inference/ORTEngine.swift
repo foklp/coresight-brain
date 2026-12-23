@@ -15,7 +15,11 @@ final class ORTEngine: InferenceEngine {
     init(modelURL: URL, inputSize: Int = InputSizeStore.defaultSize, numClasses: Int = 9) throws {
         self.inputSize = inputSize
         self.post = YoloPostprocessor(inputSize: inputSize, numClasses: numClasses)
-        self.core = try ORTEngineCore(modelPath: modelURL.path, useCoreML: true)
+        self.core = try ORTEngineCore(
+            modelPath: modelURL.path,
+            useCoreML: true,
+            inputSize: Int32(inputSize)
+        )
         self.name = core.usingCoreML ? "ONNX Runtime (Core ML EP)" : "ONNX Runtime (CPU)"
     }
 

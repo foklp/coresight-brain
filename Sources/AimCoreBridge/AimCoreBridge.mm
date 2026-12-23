@@ -5,6 +5,7 @@
 
 #import "AimCoreBridge.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,20 @@
 using namespace aimbuddy;
 
 namespace {
+
+int clampInt(int32_t value, int low, int high) {
+    if (value < low) return low;
+    if (value > high) return high;
+    return static_cast<int>(value);
+}
+
+/// 由 switchRatio / switchHoldSeconds 反推界面上的三档，仅用于回填。
+int switchingOf(const AimSettings &settings) {
+    if (settings.switchHoldSeconds <= 0.05f) return 2;
+    if (settings.switchRatio <= 0.5f) return 2;
+    if (settings.switchRatio >= 0.85f) return 0;
+    return 1;
+}
 
 AimSettings makeSettings(float screenWidth, float screenHeight) {
     AimSettings settings;
@@ -35,6 +50,9 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
 @end
 
 @implementation ABControlResult
+@end
+
+@implementation ABSettings
 @end
 
 @implementation AimCoreBridge {
@@ -94,6 +112,57 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
     _previousNs = 0;
     _lastFingerX = 0.0f;
     _lastFingerY = 0.0f;
+}
+
+- (void)applyAimSettings:(ABSettings *)settings {
+    if (settings == nil) {
+        return;
+    }
+    AimSettings next = _settings;
+
+    next.zone = static_cast<AimZone>(clampInt(settings.zone, 0, 2));
+    next.strength = std::min(1.0f, std::max(0.0f, settings.strength));
+    next.fovRadiusPx = std::max(20.0f, settings.fovRadiusPx);
+    next.priority = clampInt(settings.priority, 0, 2);
+    // 开关：开 = 玩家自己转向时保留 40% 辅助，关 = 不谦让。
+    next.yieldWhileLooking = settings.yieldWhileLooking ? 0.4f : 1.0f;
+    next.afterLanding = static_cast<AfterLanding>(clampInt(settings.afterLanding, 0, 1));
+    // setSwitching 会同时改写 switchRatio / switchHoldSeconds，之后再覆盖成滑杆的值。
+    next.setSwitching(static_cast<Switching>(clampInt(settings.switching, 0, 2)));
+
+    next.anchorX = settings.anchorX;
+    next.anchorY = settings.anchorY;
+    next.anchorRadiusPx = std::max(20.0f, settings.anchorRadiusPx);
+    next.maxFingerSpeedPxS = std::max(100.0f, settings.maxFingerSpeedPxS);
+    next.deadzoneMinPx = std::max(0.0f, settings.deadzoneMinPx);
+    next.deadzoneBoxFraction = std::min(0.5f, std::max(0.0f, settings.deadzoneBoxFraction));
+    next.lockLossSeconds = std::min(2.0f, std::max(0.02f, settings.lockLossSeconds));
+    next.switchRatio = std::min(1.0f, std::max(0.05f, settings.switchRatio));
+    next.switchHoldSeconds = std::min(2.0f, std::max(0.0f, settings.switchHoldSeconds));
+
+    _settings = next;
+    _controller->setSettings(_settings);
+}
+
+- (ABSettings *)currentSettings {
+    ABSettings *settings = [[ABSettings alloc] init];
+    settings.zone = static_cast<int32_t>(_settings.zone);
+    settings.strength = _settings.strength;
+    settings.fovRadiusPx = _settings.fovRadiusPx;
+    settings.priority = static_cast<int32_t>(_settings.priority);
+    settings.yieldWhileLooking = _settings.yieldWhileLooking < 0.99f ? YES : NO;
+    settings.afterLanding = static_cast<int32_t>(_settings.afterLanding);
+    settings.switching = static_cast<int32_t>(switchingOf(_settings));
+    settings.anchorX = _settings.anchorX;
+    settings.anchorY = _settings.anchorY;
+    settings.anchorRadiusPx = _settings.anchorRadiusPx;
+    settings.maxFingerSpeedPxS = _settings.maxFingerSpeedPxS;
+    settings.deadzoneMinPx = _settings.deadzoneMinPx;
+    settings.deadzoneBoxFraction = _settings.deadzoneBoxFraction;
+    settings.lockLossSeconds = _settings.lockLossSeconds;
+    settings.switchRatio = _settings.switchRatio;
+    settings.switchHoldSeconds = _settings.switchHoldSeconds;
+    return settings;
 }
 
 - (ABControlResult *)stepWithRGBA:(const uint8_t *)rgba

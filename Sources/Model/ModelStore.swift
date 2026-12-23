@@ -126,6 +126,11 @@ final class ModelStore {
             throw ModelStoreError.emptyFile
         }
         defaults.set(dest.lastPathComponent, forKey: keyCurrent)
+
+        // fileImporter 的 asCopy 会把模型先拷到 tmp，导入完成后删掉那份，避免沙盒里多一份几十 MB 的副本。
+        if Self.isInTemporaryDirectory(source) {
+            try? fm.removeItem(at: source)
+        }
         return info
     }
 
@@ -243,5 +248,11 @@ final class ModelStore {
 
     static func sizeText(of url: URL) -> String {
         ByteCountFormatter.string(fromByteCount: byteCount(of: url), countStyle: .file)
+    }
+
+    /// 是否位于系统临时目录（fileImporter 拷出来的副本就在那里）。
+    static func isInTemporaryDirectory(_ url: URL) -> Bool {
+        let tmp = FileManager.default.temporaryDirectory.standardizedFileURL.path
+        return url.standardizedFileURL.path.hasPrefix(tmp)
     }
 }

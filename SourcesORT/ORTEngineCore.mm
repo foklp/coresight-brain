@@ -23,6 +23,7 @@
     NSArray<NSString *> *_inputNames;
     NSArray<NSString *> *_outputNames;
     BOOL _usingCoreML;
+    int _inputSize;
 }
 @end
 
@@ -57,6 +58,39 @@
     return [self setError:error message:message];
 }
 
+/// Core ML EP 的模型编译缓存目录：固定在 Caches/coreml-cache-<inputSize>，避免每次启动往 tmp 里写几百 MB。
+- (NSString *)coreMLCacheDirectory {
+    NSArray<NSURL *> *dirs = [[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory
+                                                                   inDomains:NSUserDomainMask];
+    NSURL *base = dirs.firstObject;
+    if (!base) {
+        base = [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
+    }
+    NSURL *dir = [base URLByAppendingPathComponent:
+        [NSString stringWithFormat:@"coreml-cache-%d", _inputSize] isDirectory:YES];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir.path
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:NULL];
+    return dir.path;
+}
+
+/// 用通用 provider options API 挂 Core ML EP，返回是否成功。
+- (BOOL)appendCoreMLProviderWithCacheDirectory {
+    NSString *cacheDir = [self coreMLCacheDirectory];
+    const char *keys[] = {"ModelCacheDirectory"};
+    const char *vals[] = {cacheDir.UTF8String};
+    OrtStatus *status = _api->SessionOptionsAppendExecutionProvider(_options, "CoreML", keys, vals, 1);
+    if (!status) {
+        NSLog(@"[ORT] 已启用 Core ML EP，编译缓存 %@", cacheDir);
+        return YES;
+    }
+    const char *raw = _api->GetErrorMessage(status);
+    NSLog(@"[ORT] Core ML provider options 设置失败: %s", raw ? raw : "unknown");
+    _api->ReleaseStatus(status);
+    return NO;
+}
+
 - (BOOL)createSessionForModelPath:(NSString *)modelPath
                           tryCoreML:(BOOL)tryCoreML
                               error:(NSError **)error {
@@ -68,23 +102,23 @@
     _usingCoreML = NO;
 
     if (tryCoreML) {
-#ifdef ORT_HAS_COREML_HEADER
-        OrtStatus *epStatus = OrtSessionOptionsAppendExecutionProvider_CoreML(_options, 0);
-        if (epStatus) {
-            const char *raw = _api->GetErrorMessage(epStatus);
-            NSLog(@"[ORT] Core ML EP 启用失败，退回 CPU: %s", raw ? raw : "unknown");
-            _api->ReleaseStatus(epStatus);
-        } else {
+        if ([self appendCoreMLProviderWithCacheDirectory]) {
             _usingCoreML = YES;
-            NSLog(@"[ORT] 已启用 Core ML Execution Provider");
-        }
+        } else {
+            // 退回旧 flags 调用（不带 provider options，缓存目录由 ORT 自己挑）
+            OrtStatus *epStatus = NULL;
+#ifdef ORT_HAS_COREML_HEADER
+            epStatus = OrtSessionOptionsAppendExecutionProvider_CoreML(_options, 0);
 #else
-        // 头文件不在：探测该 ORT 构建是否带 Core ML EP
-        typedef OrtStatus *(ORT_API_CALL *AppendCoreMLFn)(OrtSessionOptions *, uint32_t);
-        AppendCoreMLFn appendCoreML =
-            (AppendCoreMLFn)dlsym(RTLD_DEFAULT, "OrtSessionOptionsAppendExecutionProvider_CoreML");
-        if (appendCoreML) {
-            OrtStatus *epStatus = appendCoreML(_options, 0);
+            typedef OrtStatus *(ORT_API_CALL *AppendCoreMLFn)(OrtSessionOptions *, uint32_t);
+            AppendCoreMLFn appendCoreML =
+                (AppendCoreMLFn)dlsym(RTLD_DEFAULT, "OrtSessionOptionsAppendExecutionProvider_CoreML");
+            if (appendCoreML) {
+                epStatus = appendCoreML(_options, 0);
+            } else {
+                NSLog(@"[ORT] 该 onnxruntime 构建不含 Core ML EP，使用 CPU");
+            }
+#endif
             if (epStatus) {
                 const char *raw = _api->GetErrorMessage(epStatus);
                 NSLog(@"[ORT] Core ML EP 启用失败，退回 CPU: %s", raw ? raw : "unknown");
@@ -93,10 +127,7 @@
                 _usingCoreML = YES;
                 NSLog(@"[ORT] 已启用 Core ML Execution Provider");
             }
-        } else {
-            NSLog(@"[ORT] 该 onnxruntime 构建不含 Core ML EP，使用 CPU");
         }
-#endif
     }
 
     status = _api->CreateSession(_env, modelPath.fileSystemRepresentation, _options, &_session);
@@ -120,10 +151,12 @@
 
 - (nullable instancetype)initWithModelPath:(NSString *)modelPath
                                   useCoreML:(BOOL)useCoreML
+                                 inputSize:(int)inputSize
                                      error:(NSError **)error {
     self = [super init];
     if (!self) { return nil; }
 
+    _inputSize = inputSize > 0 ? inputSize : 320;
     _api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
     if (!_api) {
         [self setError:error message:@"ONNX Runtime API 版本不匹配，请检查 NuGet 版本与头文件是否一致"];
