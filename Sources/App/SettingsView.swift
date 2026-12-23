@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
@@ -12,12 +13,6 @@ struct SettingsView: View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "未知"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "未知"
         return "\(version) (\(build))"
-    }
-
-    /// .onnx 在系统里没有类型声明，按扩展名造出来的动态 UTType 会让选择器把文件灰掉，
-    /// 所以这里放开到「所有文件」，格式校验交给 ModelStore。
-    private var modelTypes: [UTType] {
-        [.data, .item]
     }
 
     var body: some View {
@@ -35,6 +30,9 @@ struct SettingsView: View {
                     }
 
                     Button("导入模型") { showingImporter = true }
+                    Text("选择器里找不到 .onnx 时，可用「文件」App 把它拷到「我的 iPhone → 核视·脑端」再回到这里。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
 
                     LabeledContent("引擎", value: viewModel.engineSummary)
                     if let error = viewModel.engineError {
@@ -53,24 +51,14 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("设置")
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: modelTypes,
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    do {
-                        try viewModel.importModel(from: url)
-                        resultMessage = "已导入 \(viewModel.modelInfo?.fileName ?? url.lastPathComponent)"
-                    } catch {
-                        resultMessage = "导入失败：\(error.localizedDescription)"
-                    }
-                case .failure(let error):
-                    resultMessage = "导入失败：\(error.localizedDescription)"
-                }
-                showingResult = true
+            .sheet(isPresented: $showingImporter) {
+                ModelDocumentPicker(
+                    onPick: { url in
+                        showingImporter = false
+                        importModel(at: url)
+                    },
+                    onCancel: { showingImporter = false }
+                )
             }
             .alert("模型", isPresented: $showingResult) {
                 Button("好") {}
@@ -78,6 +66,16 @@ struct SettingsView: View {
                 Text(resultMessage)
             }
         }
+    }
+
+    private func importModel(at url: URL) {
+        do {
+            try viewModel.importModel(from: url)
+            resultMessage = "已导入 \(viewModel.modelInfo?.fileName ?? url.lastPathComponent)"
+        } catch {
+            resultMessage = "导入失败：\(error.localizedDescription)"
+        }
+        showingResult = true
     }
 
     private func deleteModel() {
@@ -93,5 +91,53 @@ struct SettingsView: View {
     private func clearCaches() {
         resultMessage = viewModel.cleanupTemporaryFiles()
         showingResult = true
+    }
+}
+
+/// 系统文档选择器：`asCopy: true` 会把选中的文件复制到 App 的临时目录，
+/// 不依赖安全作用域授权，也就不受 .onnx 这类无类型声明文件的影响。
+struct ModelDocumentPicker: UIViewControllerRepresentable {
+    let onPick: (URL) -> Void
+    let onCancel: () -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.data, .item],
+            asCopy: true
+        )
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPick: onPick, onCancel: onCancel)
+    }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let onPick: (URL) -> Void
+        private let onCancel: () -> Void
+
+        init(onPick: @escaping (URL) -> Void, onCancel: @escaping () -> Void) {
+            self.onPick = onPick
+            self.onCancel = onCancel
+        }
+
+        func documentPicker(
+            _ controller: UIDocumentPickerViewController,
+            didPickDocumentsAt urls: [URL]
+        ) {
+            guard let url = urls.first else {
+                onCancel()
+                return
+            }
+            onPick(url)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onCancel()
+        }
     }
 }
