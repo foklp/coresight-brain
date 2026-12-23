@@ -10,12 +10,12 @@ struct RootView: View {
                     Label("主页", systemImage: "house.fill")
                 }
 
-            AimView()
+            AimView(viewModel: viewModel)
                 .tabItem {
                     Label("自瞄", systemImage: "scope")
                 }
 
-            SettingsView()
+            SettingsView(viewModel: viewModel)
                 .tabItem {
                     Label("设置", systemImage: "gearshape.fill")
                 }

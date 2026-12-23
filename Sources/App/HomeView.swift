@@ -22,6 +22,18 @@ struct HomeView: View {
                     LabeledContent("客户端", value: viewModel.clientDescription)
                 }
 
+                Section("推理") {
+                    LabeledContent("引擎", value: viewModel.engineSummary)
+                    LabeledContent("输入边长", value: "\(viewModel.inputSize)")
+                    LabeledContent("infer ms", value: "\(viewModel.latestInferMs)")
+                    LabeledContent("detections", value: "\(viewModel.detectionCount)")
+                    if let error = viewModel.engineError {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("接收") {
                     LabeledContent("已收帧数", value: "\(viewModel.receivedFrameCount)")
                     LabeledContent("帧率", value: String(format: "%.1f FPS", viewModel.framesPerSecond))

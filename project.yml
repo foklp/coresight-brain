@@ -8,13 +8,29 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "16.0"
-    sources: [Sources]
+    sources:
+      - path: Sources
+      - path: SourcesORT
+    dependencies:
+      - framework: Vendor/onnxruntime/onnxruntime.xcframework
+        embed: false
+        link: true
+        codeSign: false
+      - sdk: CoreFoundation.framework
+      - sdk: CoreML.framework
+      - sdk: Foundation.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: UIKit.framework
+      - sdk: libz.tbd
+      - sdk: libsqlite3.tbd
     info:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: "核视·脑端"
         CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "3"
+        CFBundleVersion: "7"
         LSRequiresIPhoneOS: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -36,3 +52,8 @@ targets:
         CODE_SIGN_IDENTITY: ""
         DEVELOPMENT_TEAM: ""
         GENERATE_INFOPLIST_FILE: "NO"
+        CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ORT_AVAILABLE"
+        SWIFT_OBJC_BRIDGING_HEADER: SourcesORT/Bridge.h
+        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Vendor/onnxruntime/include"
+        OTHER_LDFLAGS: "$(inherited) -lc++ -ObjC"

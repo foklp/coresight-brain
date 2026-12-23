@@ -9,12 +9,34 @@ on:
 permissions:
   contents: write
 
+env:
+  ORT_NUGET_VERSION: "1.31.0"
+
 jobs:
   build-ipa:
     runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install ONNX Runtime iOS xcframework (NuGet)
+        run: |
+          set -euo pipefail
+          VER="${ORT_NUGET_VERSION}"
+          WORK="${RUNNER_TEMP}/ort-nuget"
+          mkdir -p "$WORK"
+          curl -fL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 900 \
+            -o "$WORK/ort.nupkg" \
+            "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${VER}/microsoft.ml.onnxruntime.${VER}.nupkg"
+          unzip -q -o "$WORK/ort.nupkg" "runtimes/ios/native/onnxruntime.xcframework.zip" -d "$WORK"
+          mkdir -p "$WORK/xcf"
+          unzip -q -o "$WORK/runtimes/ios/native/onnxruntime.xcframework.zip" -d "$WORK/xcf"
+          rm -rf Vendor/onnxruntime
+          mkdir -p Vendor/onnxruntime/include
+          cp -R "$WORK/xcf/onnxruntime.xcframework" Vendor/onnxruntime/
+          cp "$WORK/xcf/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/"*.h \
+             Vendor/onnxruntime/include/
+          ls -d Vendor/onnxruntime/onnxruntime.xcframework
 
       - name: Install XcodeGen
         run: brew install xcodegen
