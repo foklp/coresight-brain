@@ -40,8 +40,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) float shiftQuality;
 @end
 
-@interface AimCoreBridge : NSObject
-
 /// 可调的 AimSettings，字段与 C++ AimSettings 一一对应。
 /// 枚举（整数）取值：
 ///   zone: 0 头 / 1 胸 / 2 中心
@@ -66,6 +64,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) float switchRatio;
 @property (nonatomic) float switchHoldSeconds;
 @end
+
+@interface AimCoreBridge : NSObject
 
 - (instancetype)initWithScreenWidth:(float)screenWidth screenHeight:(float)screenHeight;
 
