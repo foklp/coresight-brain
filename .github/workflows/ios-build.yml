@@ -54,8 +54,8 @@ jobs:
             -o "$WORK/xcodegen.zip" \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${VER}/xcodegen.zip"
           unzip -q -o "$WORK/xcodegen.zip" -d "$WORK"
-          echo "$WORK/xcodegen" >> "$GITHUB_PATH"
-          "$WORK/xcodegen/xcodegen" --version
+          echo "$WORK/xcodegen/bin" >> "$GITHUB_PATH"
+          "$WORK/xcodegen/bin/xcodegen" --version
 
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
