@@ -57,8 +57,6 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
         return nil;
     }
 
-    _screenWidth = screenWidth;
-    _screenHeight = screenHeight;
     _previousNs = 0;
     _lastFingerX = 0.0f;
     _lastFingerY = 0.0f;
