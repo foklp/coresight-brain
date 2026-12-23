@@ -304,11 +304,12 @@ AimSettings makeSettings(float screenWidth, float screenHeight) {
         box.clipFlags = item.clipFlags;
         boxes.push_back(box);
 
+        // 全局位移在 ROI 图像空间上算，movers 也要用 ROI 内坐标。
         MovingBox mover;
-        mover.left = item.x;
-        mover.top = item.y;
-        mover.right = item.x + item.width;
-        mover.bottom = item.y + item.height;
+        mover.left = item.x - _roiX;
+        mover.top = item.y - _roiY;
+        mover.right = mover.left + item.width;
+        mover.bottom = mover.top + item.height;
         movers.push_back(mover);
     }
 
