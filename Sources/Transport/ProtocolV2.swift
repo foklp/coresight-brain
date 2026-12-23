@@ -17,6 +17,26 @@ public struct CSFRFrame: Equatable {
     public let payload: Data
 }
 
+/// CSCT 回包里随帧返回的控制结果。
+public struct CSCTResponse: Equatable {
+    /// 0 none / 1 down / 2 move / 3 up
+    public var action: UInt8 = 0
+    public var targetId: Int32 = 0
+    public var fingerX: Float = 0
+    public var fingerY: Float = 0
+    public var errorX: Float = 0
+    public var errorY: Float = 0
+    public var deadzone: Float = 0
+    public var stability: Float = 0
+    public var gainX: Float = 0
+    public var gainY: Float = 0
+    public var delayMs: Float = 0
+    public var inferMs: UInt32 = 0
+    public var shiftQ: Float = 0
+
+    public init() {}
+}
+
 public enum ProtocolV2 {
     public static let csfrHeaderSize = 44
     public static let csctSize = 60

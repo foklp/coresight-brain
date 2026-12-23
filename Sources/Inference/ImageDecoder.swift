@@ -142,6 +142,36 @@ enum ImageDecoder {
     }
 }
 
+/// BGRA pixelBuffer -> 真 RGBA 字节数组（side×side×4），供控制核心的 GlobalMotion 使用。
+enum ImageBytes {
+    static func rgba(from pixelBuffer: CVPixelBuffer, side: Int) -> [UInt8] {
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return [] }
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let src = base.assumingMemoryBound(to: UInt8.self)
+        var out = [UInt8](repeating: 255, count: side * side * 4)
+
+        out.withUnsafeMutableBufferPointer { dst in
+            guard let dstBase = dst.baseAddress else { return }
+            for y in 0..<side {
+                let row = src + y * bytesPerRow
+                let outRow = dstBase + y * side * 4
+                for x in 0..<side {
+                    let p = row + x * 4
+                    // 源是 BGRA，目标要 RGBA：交换 R 与 B。
+                    outRow[x * 4] = p[2]
+                    outRow[x * 4 + 1] = p[1]
+                    outRow[x * 4 + 2] = p[0]
+                    outRow[x * 4 + 3] = p[3]
+                }
+            }
+        }
+        return out
+    }
+}
+
 /// BGRA pixelBuffer -> NCHW RGB float(0~1)，供 Core ML 多数组输入 / ONNX Runtime 使用。
 enum PixelBufferTensor {
     static func rgbCHW(from pixelBuffer: CVPixelBuffer, size: Int) -> [Float] {

@@ -142,6 +142,8 @@ final class InferCore {
         var inferMs: UInt32 = 0
         /// 检测框所在坐标系边长（320 / 416，或 Core ML 模型自带边长）。
         var inputSize: Int = 320
+        /// 这一帧的真 RGBA 字节（side×side×4），供控制核心估计画面位移。
+        var rgba: [UInt8] = []
     }
 
     private let engine: InferenceEngine?
@@ -167,6 +169,7 @@ final class InferCore {
             onInferError?("JPEG 解码失败（\(data.count) 字节）")
             return output
         }
+        output.rgba = ImageBytes.rgba(from: pixelBuffer, side: size)
 
         guard let engine else {
             // 没有模型也要把画面回显出来，方便核对链路。

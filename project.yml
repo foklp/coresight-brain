@@ -30,7 +30,7 @@ targets:
       properties:
         CFBundleDisplayName: "核视·脑端"
         CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "9"
+        CFBundleVersion: "10"
         LSRequiresIPhoneOS: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -55,5 +55,5 @@ targets:
         CLANG_CXX_LANGUAGE_STANDARD: "c++17"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ORT_AVAILABLE"
         SWIFT_OBJC_BRIDGING_HEADER: SourcesORT/Bridge.h
-        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Vendor/onnxruntime/include"
+        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Vendor/onnxruntime/include $(SRCROOT)/Sources/AimCore $(SRCROOT)/Sources/AimCoreBridge"
         OTHER_LDFLAGS: "$(inherited) -lc++ -ObjC"

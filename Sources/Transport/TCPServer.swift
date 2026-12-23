@@ -22,8 +22,8 @@ public enum TCPServerStartError: LocalizedError {
 
 public final class TCPServer {
     public var onFrame: ((CSFRFrame) -> Void)?
-    /// 回包前同步执行推理，返回值填进 CSCT 的 inferMs。
-    public var inferFrame: ((CSFRFrame) -> UInt32)?
+    /// 回包前同步跑推理与控制，结果直接写进 CSCT。
+    public var processFrame: ((CSFRFrame) -> CSCTResponse)?
     public var onStateChange: ((TCPServerState) -> Void)?
 
     private let queue = DispatchQueue(label: "com.coresight.brain.transport")
@@ -164,23 +164,23 @@ public final class TCPServer {
             }
 
             onFrame?(frame)
-            // 推理在接收队列上同步完成，保证 CSCT 里的 inferMs 属于这一帧。
-            let inferMs = inferFrame?(frame) ?? 0
+            // 推理与控制都在接收队列上同步完成，保证回包描述的就是这一帧。
+            let result = processFrame?(frame) ?? CSCTResponse()
             let response = ProtocolV2.encodeCSCT(
                 seq: frame.seq,
-                action: 0,
-                targetId: 0,
-                fingerX: 0,
-                fingerY: 0,
-                errorX: 0,
-                errorY: 0,
-                deadzone: 0,
-                stability: 0,
-                gainX: 0,
-                gainY: 0,
-                delayMs: 0,
-                inferMs: inferMs,
-                shiftQ: 0
+                action: result.action,
+                targetId: result.targetId,
+                fingerX: result.fingerX,
+                fingerY: result.fingerY,
+                errorX: result.errorX,
+                errorY: result.errorY,
+                deadzone: result.deadzone,
+                stability: result.stability,
+                gainX: result.gainX,
+                gainY: result.gainY,
+                delayMs: result.delayMs,
+                inferMs: result.inferMs,
+                shiftQ: result.shiftQ
             )
             send(response, on: connection)
         }

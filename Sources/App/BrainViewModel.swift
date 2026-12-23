@@ -3,6 +3,33 @@ import Darwin
 import Foundation
 import UIKit
 
+/// 自瞄回显需要的几何与遥测，全部是屏幕像素坐标。
+struct AimOverlay: Equatable {
+    var roiX: Float = 0
+    var roiY: Float = 0
+    var side: Float = 320
+    var screenW: Float = 0
+    var screenH: Float = 0
+    var crosshairX: Float = 0
+    var crosshairY: Float = 0
+    /// 瞄准点 = 准星 + (errorX, errorY)
+    var aimX: Float = 0
+    var aimY: Float = 0
+    var fingerX: Float = 0
+    var fingerY: Float = 0
+    var targetId: Int32 = -1
+    var errorX: Float = 0
+    var errorY: Float = 0
+    var deadzone: Float = 0
+    var stability: Float = 1
+    var gainX: Float = 0
+    var gainY: Float = 0
+    var delayMs: Float = 0
+    var action: UInt8 = 0
+    var touching = false
+    var shiftQ: Float = 0
+}
+
 final class BrainViewModel: ObservableObject {
     @Published private(set) var isListening = false
     @Published private(set) var listenerStatus = "未监听"
@@ -26,6 +53,7 @@ final class BrainViewModel: ObservableObject {
     @Published private(set) var engineSummary = "未加载模型"
     @Published private(set) var engineError: String?
     @Published private(set) var inputSize = InputSizeStore.shared.value
+    @Published private(set) var aimOverlay = AimOverlay()
 
     let port: UInt16 = 9000
 
@@ -35,6 +63,13 @@ final class BrainViewModel: ObservableObject {
 
     private let coreLock = NSLock()
     private var inferCore = InferCore(engine: nil)
+
+    // 控制核心：屏幕尺寸确定后创建，尺寸变化时重建。
+    private var aimBridge: AimCoreBridge?
+    private var aimBridgeScreen = CGSize.zero
+    // 平板时钟与设备时钟的偏差（EMA）。
+    private var clockOffsetNs = 0.0
+    private var hasClockOffset = false
 
     init() {
         ModelStore.shared.ensureDirectory()
@@ -55,9 +90,9 @@ final class BrainViewModel: ObservableObject {
             }
         }
 
-        // 推理必须在本帧回包前完成，因此直接跑在 TCPServer 的接收队列上。
-        server.inferFrame = { [weak self] frame in
-            self?.infer(frame) ?? 0
+        // 推理与控制必须在本帧回包前完成，因此直接跑在 TCPServer 的接收队列上。
+        server.processFrame = { [weak self] frame in
+            self?.process(frame) ?? CSCTResponse()
         }
 
         installEngine()
@@ -148,19 +183,123 @@ final class BrainViewModel: ObservableObject {
         engineError = result.engine == nil ? result.detail : nil
     }
 
-    private func infer(_ frame: CSFRFrame) -> UInt32 {
-        // 只有 JPEG 载荷需要解码推理，其余格式保持 inferMs=0。
-        guard Self.isJPEG(frame.payload) else { return 0 }
+    private func process(_ frame: CSFRFrame) -> CSCTResponse {
+        var response = CSCTResponse()
+        // 只有 JPEG 载荷需要解码推理，其余格式原样回 0。
+        guard Self.isJPEG(frame.payload) else { return response }
 
         coreLock.lock()
         let core = inferCore
         coreLock.unlock()
 
         let output = core.run(jpeg: frame.payload)
+        response.inferMs = output.inferMs
+
+        // 没有模型就没有可用的检测，不进入控制核心。
+        guard core.hasEngine, !output.rgba.isEmpty else {
+            DispatchQueue.main.async { [weak self] in
+                self?.latestInferMs = output.inferMs
+            }
+            return response
+        }
+
+        // 时间对齐：captureTsMs 来自平板时钟，换算到设备单调时钟。
+        let nowNs = Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+        let sentNs = Double(frame.captureTsMs) * 1_000_000
+        let offset = Double(nowNs) - sentNs
+        if hasClockOffset {
+            clockOffsetNs = clockOffsetNs * 0.8 + offset * 0.2
+        } else {
+            clockOffsetNs = offset
+            hasClockOffset = true
+        }
+        let captureNs = Int64(sentNs + clockOffsetNs)
+
+        let bridge = bridgeFor(screenWidth: Float(frame.screenW), screenHeight: Float(frame.screenH))
+        bridge.roiX = Float(frame.roiX)
+        bridge.roiY = Float(frame.roiY)
+
+        // 检测框从 320/416 空间搬到屏幕像素：只加 ROI 偏移，宽高不变。
+        let screenDetections = output.detections.map { detection -> ABDetection in
+            let item = ABDetection()
+            item.x = detection.x1 + Float(frame.roiX)
+            item.y = detection.y1 + Float(frame.roiY)
+            item.width = detection.width
+            item.height = detection.height
+            item.score = detection.score
+            item.classId = detection.classId
+            item.clipFlags = 0
+            return item
+        }
+
+        var control: ABControlResult?
+        output.rgba.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress else { return }
+            control = bridge.step(
+                withRGBA: base,
+                side: Int32(output.inputSize),
+                stride: Int32(output.inputSize * 4),
+                detections: screenDetections,
+                captureNs: captureNs,
+                arrivalNs: nowNs,
+                steering: 0
+            )
+        }
+        guard let control else { return response }
+
+        response.action = control.action
+        response.targetId = control.targetId
+        response.fingerX = control.fingerX
+        response.fingerY = control.fingerY
+        response.errorX = control.errorX
+        response.errorY = control.errorY
+        response.deadzone = control.deadzone
+        response.stability = control.stability
+        response.gainX = control.gainX
+        response.gainY = control.gainY
+        response.delayMs = control.delayMs
+        response.shiftQ = control.shiftQuality
+
+        var overlay = AimOverlay()
+        overlay.roiX = Float(frame.roiX)
+        overlay.roiY = Float(frame.roiY)
+        overlay.side = Float(output.inputSize)
+        overlay.screenW = Float(frame.screenW)
+        overlay.screenH = Float(frame.screenH)
+        overlay.crosshairX = Float(frame.screenW) * 0.5
+        overlay.crosshairY = Float(frame.screenH) * 0.5
+        overlay.aimX = overlay.crosshairX + control.errorX
+        overlay.aimY = overlay.crosshairY + control.errorY
+        overlay.fingerX = control.fingerX
+        overlay.fingerY = control.fingerY
+        overlay.targetId = control.targetId
+        overlay.errorX = control.errorX
+        overlay.errorY = control.errorY
+        overlay.deadzone = control.deadzone
+        overlay.stability = control.stability
+        overlay.gainX = control.gainX
+        overlay.gainY = control.gainY
+        overlay.delayMs = control.delayMs
+        overlay.action = control.action
+        overlay.touching = control.touching
+        overlay.shiftQ = control.shiftQuality
+
         DispatchQueue.main.async { [weak self] in
             self?.latestInferMs = output.inferMs
+            self?.aimOverlay = overlay
         }
-        return output.inferMs
+        return response
+    }
+
+    private func bridgeFor(screenWidth: Float, screenHeight: Float) -> AimCoreBridge {
+        let size = CGSize(width: CGFloat(screenWidth), height: CGFloat(screenHeight))
+        if let aimBridge, aimBridgeScreen == size {
+            return aimBridge
+        }
+        let bridge = AimCoreBridge(screenWidth: screenWidth, screenHeight: screenHeight)
+        aimBridge = bridge
+        aimBridgeScreen = size
+        return bridge
     }
 
     private static func isJPEG(_ data: Data) -> Bool {
@@ -217,6 +356,10 @@ final class BrainViewModel: ObservableObject {
         detectionCount = 0
         latestDetections = []
         latestFrame = nil
+        aimOverlay = AimOverlay()
+        aimBridge?.reset()
+        hasClockOffset = false
+        clockOffsetNs = 0
         fpsWindowStartedAt = Date()
         framesInFPSWindow = 0
     }
