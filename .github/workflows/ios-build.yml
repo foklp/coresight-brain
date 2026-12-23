@@ -12,6 +12,11 @@ permissions:
 env:
   ORT_NUGET_VERSION: "1.31.0"
 
+# 同一分支连推多次时只留最后一次，避免排队。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ipa:
     runs-on: macos-latest
@@ -38,8 +43,19 @@ jobs:
              Vendor/onnxruntime/include/
           ls -d Vendor/onnxruntime/onnxruntime.xcframework
 
+      # brew install 在同 runner 上要 5-6 分钟，直接下 release 二进制是秒级。
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          set -euo pipefail
+          VER="2.44.1"
+          WORK="${RUNNER_TEMP}/xcodegen"
+          mkdir -p "$WORK"
+          curl -fL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 300 \
+            -o "$WORK/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${VER}/xcodegen.zip"
+          unzip -q -o "$WORK/xcodegen.zip" -d "$WORK"
+          echo "$WORK/xcodegen" >> "$GITHUB_PATH"
+          "$WORK/xcodegen/xcodegen" --version
 
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
